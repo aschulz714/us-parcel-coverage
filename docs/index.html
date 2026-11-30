@@ -410,7 +410,7 @@
   // That request never asks for owner names or addresses. The owner is asked for
   // separately, one parcel at a time, when a visitor clicks one (see "Owner" below).
   // The page keeps nothing.
-  var PARCEL_ZOOM = 14.5;
+  var PARCEL_ZOOM = 13;
   var GONE = "This county's public server no longer answers at the address in the catalog";
   var pstatus = document.getElementById('pstatus'), parcelInfo = document.getElementById('parcel-info');
   var parcels = [], lastFetch = null, pending = null, moveTimer = null;
@@ -596,7 +596,11 @@
     var p = hit && hit.properties;
     if (!p || z < PARCEL_ZOOM) {
       clearParcels();
-      setStatus('idle', p && p.q && z >= 9 ? 'Zoom in to see parcel outlines' : '');
+      // Tell people the parcels are there: at country zoom, and with how far to go once over a county.
+      var steps = Math.max(1, Math.ceil(PARCEL_ZOOM - z));
+      setStatus('idle', p && p.q && z >= 9
+        ? 'Zoom in ' + steps + ' more step' + (steps === 1 ? '' : 's') + ' (the + button) to see parcel outlines here.'
+        : z < 9 ? 'Zoom in on any green county to see its parcel outlines.' : '');
       return;
     }
     if (p.cat !== 'store') { clearParcels(); setStatus('none', 'This county is not in the store, so no outlines are drawn here.'); return; }
