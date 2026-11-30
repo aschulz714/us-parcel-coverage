@@ -18,6 +18,8 @@
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 15px; line-height: 1.5; }
   .wrap { max-width: 1240px; margin: 0 auto; padding: 0 16px; }
   header { padding: 28px 0 14px; }
+  .back { display: inline-block; margin-bottom: 10px; font-size: 13px; color: inherit; text-decoration: none; opacity: .8; }
+  .back:hover { text-decoration: underline; opacity: 1; }
   .eyebrow { font-family: Consolas, Menlo, monospace; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
   h1 { font-family: Garamond, "EB Garamond", "Times New Roman", serif; font-weight: 500; font-size: clamp(30px, 5vw, 46px); line-height: 1.08; margin: 8px 0 10px; }
   .lede { max-width: 760px; color: var(--ink-soft); font-size: 16px; margin: 0; }
@@ -97,6 +99,7 @@
 <body>
 <div class="wrap">
   <header>
+    <a class="back" href="https://aschulz714.github.io/alex-schulz/" target="_top">← Alex Schulz</a>
     <div class="eyebrow">National Parcel Coverage · July 2026</div>
     <h1>Where US land records are free to collect</h1>
     <p class="lede">Every county keeps a public record of who owns each piece of land. Most publish it online, each in its own format. This map shows, county by county, whether that record could be collected from a free public source and put into one national store. Zoom in on a green county to see its parcel outlines, drawn live from the county's own server where that server still answers.</p>
@@ -156,7 +159,7 @@
     <p><strong>What this page shows.</strong> County totals from the store: how many parcel records it holds, where they came from, and how often each field is filled. Zoomed in close, it also draws parcel outlines straight from the county's own public server. Click one for its parcel number and, where the county's server has them, its land use, value, size, year built, zoning and last sale. A click also asks that server who owns the one parcel clicked. The owner's name and the parcel's street address are shown only when the name plainly reads as an organization, such as a company, a public body or a church. Any other name is dropped as it arrives: it is never shown and never kept. New Jersey counties are not asked for owners at all. None of this comes from the store.</p>
     <p><strong>What "filled" means.</strong> The share of a county's records where the field has a value. It does not measure whether the value is correct.</p>
     <p><strong>Limits.</strong> Counts are from the July 2026 build. A source date is recorded for about a third of the counties in the store. Puerto Rico's 78 municipios are recorded but are outside the store.</p>
-    <p><strong>Code and method.</strong> <a href="https://github.com/aschulz714/us-parcel-coverage" style="color:inherit">github.com/aschulz714/us-parcel-coverage</a></p>
+    <p><strong>Code and method.</strong> <a href="https://github.com/aschulz714/us-parcel-coverage" style="color:inherit" target="_blank" rel="noopener">github.com/aschulz714/us-parcel-coverage</a></p>
   </footer>
 </div>
 
