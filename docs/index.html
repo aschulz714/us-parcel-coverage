@@ -102,7 +102,7 @@
     <a class="back" href="https://alexjschulz.com/" target="_top">← Alex Schulz</a>
     <div class="eyebrow">National Parcel Coverage · July 2026</div>
     <h1>Where US land records are free to collect</h1>
-    <p class="lede">Every county keeps a public record of who owns each piece of land. Most publish it online, each in its own format. This map shows, county by county, whether that record could be collected from a free public source and put into one national store. Zoom in on a green county to see its parcel outlines, drawn live from the county's own server where that server still answers.</p>
+    <p class="lede">Every county keeps a public record of who owns each piece of land. Most publish it online, each in its own format. This map shows, county by county, whether that record could be collected from a free public source and put into one national store. The map opens on Seattle's parcels, drawn live from the county's own server: click one for its details, or choose Lower 48 for the county view.</p>
   </header>
 
   <div class="stats" aria-live="polite">
@@ -223,18 +223,14 @@
 
   var BLANK = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#faf7ee' } }] };
   var EMPTY = { type: 'FeatureCollection', features: [] };
-  // On a phone the map is taller than the lower 48 are wide. Start with them at the top of
-  // the map, so the whole country shows on the first screen.
-  var mapEl = document.getElementById('map');
+  // Open on downtown Seattle at street level, so parcel outlines show at once and a visitor can
+  // click straight into them. "Lower 48" above the map shows the national county view.
   var phone = !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
-  var startPad = phone
-    ? { top: 12, left: 12, right: 12, bottom: Math.max(12, mapEl.clientHeight - 26 - Math.round((mapEl.clientWidth - 24) * 0.56)) }
-    : 12;
   var map = new maplibregl.Map({
     container: 'map',
     style: 'https://tiles.openfreemap.org/styles/positron',
-    bounds: [[-125.5, 24.0], [-66.5, 49.8]],
-    fitBoundsOptions: { padding: startPad },
+    center: [-122.3331, 47.6030],
+    zoom: 15.8,
     attributionControl: { compact: true }
   });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
@@ -291,8 +287,24 @@
     scheduleParcels();
   }
   map.on('load', addLayers);
-  // If the background map cannot be reached, fall back to a plain background.
-  var fallback = setTimeout(function () { if (!layersAdded) { map.setStyle(BLANK); map.once('styledata', addLayers); } }, 7000);
+  // Add the layers as soon as the background style has arrived, even before the first frame is
+  // drawn: a browser can hold back drawing for a map that is off screen (for example lower on a
+  // page that shows this map in a frame), and waiting for that cost the background map before.
+  map.on('style.load', addLayers);
+  var styleArrived = false;
+  map.once('styledata', function () { styleArrived = true; });
+  function useBlank() {
+    if (layersAdded || styleArrived) return;
+    clearTimeout(fallback);
+    map.setStyle(BLANK);
+    map.once('styledata', addLayers);
+  }
+  // Fall back to a plain background only if the background style itself cannot be reached.
+  var fallback = setTimeout(useBlank, 15000);
+  map.on('error', function (e) {
+    var where = String((e && e.error && (e.error.url || e.error.message)) || '');
+    if (!styleArrived && /tiles\.openfreemap\.org\/styles/.test(where)) useBlank();
+  });
   map.on('load', function () { clearTimeout(fallback); });
 
   // A point that is inside the county and near its middle. The middle of a county's bounding
