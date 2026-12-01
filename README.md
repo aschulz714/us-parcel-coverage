@@ -15,25 +15,24 @@ The county coverage map is at <https://aschulz714.github.io/us-parcel-coverage/>
 record could be collected, where it came from, and how often each field is filled.
 
 Zoom in on a county and the map draws its parcel outlines. Click one for its parcel number
-and, where the county's server has them, its land use, value, size, year built, zoning and
-last sale. All of that comes live from the county's own public server, at the address
+and, where the county's server has them, its land use, value, size, year built, building
+size, zoning and last sale. All of that comes live from the county's own public server, at the address
 recorded in the catalog, not from the store.
 
 King County, Washington is the one exception to "the address recorded in the catalog". The
 layer the catalog names for it carries the parcel number and nothing else, so the map reads
 the county's own property-information layer on the same server instead, for land use, land
-and building value, size and zoning. No owner or address field is asked for there. The
-substitution is `MAP_ONLY_SOURCE` in `tools/make_coverage_map_data.py`.
+and building value, size, zoning, the street address and a property name. That layer has no
+owner or mailing field, so King County parcels show no owner. The substitution is
+`MAP_ONLY_SOURCE` in `tools/make_coverage_map_data.py`.
 
-A click also asks that server who owns the one parcel clicked, by its parcel number. Where
-the request cannot be narrowed to that one parcel, the page does not ask. The owner's name and the
-parcel's street address are shown only when the name plainly reads as an organization, such
-as a company, a public body or a church. Any other name is dropped in the browser as it
-arrives: it is never shown and never kept. The rule leans toward hiding, so it also hides
-organizations it does not recognize, and a company named after a person still shows as a
-company. New Jersey counties are not asked for owners at all
-(`config/publication_policy.json`). The rule is in `docs/index.html` between the
-`owner-rule` markers.
+A click also asks that server, by its parcel number, for the one parcel clicked: the owner's
+name, the parcel's street address and the owner's mailing address. They are shown as the
+county records them; these are public records the county itself publishes. Where the request
+cannot be narrowed to that one parcel, the page does not ask. The page keeps nothing. New
+Jersey counties are not asked for owners or addresses at all
+(`config/publication_policy.json`). Until November 30, 2026 the map showed an owner's name
+only when it plainly read as an organization.
 
 A county draws only while its server still answers at that address and allows other websites
 to read it.

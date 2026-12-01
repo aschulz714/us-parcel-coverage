@@ -6,9 +6,9 @@ The map page reads one small file. This script makes that file from two inputs:
      (output/counties_status.geojson): county totals and fill rates
   2. the source manifest (data/parcels/manifest.json): each county's public
      map-service address, the name of its parcel-number field, the names of
-     its fields for a few facts about the land (land use, value, size, year
-     built, zoning, last sale), and the names of its owner and site-address
-     fields
+     its fields for facts about the land (land use, value, size, year built,
+     building size, zoning, last sale), and the names of its owner,
+     site-address and mailing-address fields
   3. the publication policy (config/publication_policy.json): states whose
      owner and address fields must not be passed to the map at all
 
@@ -20,9 +20,15 @@ only. It holds no parcel records, no owner names and no addresses of properties.
 
 The map uses the source address to draw parcel outlines live from the county's
 own server when a visitor zooms in. When a visitor clicks one parcel, the map
-asks that server for that parcel's owner and shows the name only when it reads
-as an organization. Only secure (https) ArcGIS layer addresses are passed
-through, because a secure page cannot call anything else.
+asks that server, for that one parcel only, for its owner's name, its street
+address and the owner's mailing address, and shows what the county sends. The
+page keeps nothing. States the publication policy bars (New Jersey) get none of
+those field names, so the map never asks for them there. Only secure (https)
+ArcGIS layer addresses are passed through, because a secure page cannot call
+anything else.
+
+(Until 2026-11-30 the map showed an owner's name only when it read as an
+organization, and the site address only next to such a name.)
 
 Usage:
   python tools/make_coverage_map_data.py output/counties_status.geojson data/parcels/manifest.json docs/counties.js
@@ -44,14 +50,18 @@ DOUBTFUL_FIELD = re.compile('own|name|addr|mail|situs|street|taxpayer', re.I)
 EXTRA_FIELDS = [
     ('lu', 'land_use'), ('lud', 'land_use_desc'), ('av', 'assessed_value'), ('lv', 'land_value'),
     ('iv', 'improvement_value'), ('ac', 'acreage'), ('yb', 'year_built'), ('sf', 'building_sqft'),
-    ('zn', 'zoning'), ('sd', 'sale_date'), ('sp', 'sale_price'),
+    ('zn', 'zoning'), ('sd', 'sale_date'), ('sp', 'sale_price'), ('nm', 'property_name'),
 ]
+# The owner's mailing address, in parts. Short key in the data file -> column in the field map.
+MAIL_PARTS = [('ma', 'mailing_address'), ('mc', 'mail_city'), ('ms', 'mail_state'), ('mz', 'mail_zip')]
+MAX_PART_FIELDS = 6
 # A source field whose name suggests a person or an address is never passed to the map,
 # whatever column the manifest files it under.
 PERSON_FIELD = re.compile('owner|ownr|ownnam|own_|^own|mail|taxpayer|addr|situs|street|grantee|grantor|'
                           'buyer|seller|resident|occupant|contact|phone|email|person', re.I)
 # The owner column may list several source fields ("NAME1|NAME2"). A part whose name says
-# it is a mailing or care-of line is left out: the map never asks for a mailing field.
+# it is a mailing or care-of line is left out of the owner's name (the mailing address is
+# passed separately, from the manifest's mailing columns).
 NOT_AN_OWNER_NAME = re.compile('mail|addr|care|street|city|zip|phone|email|attn|contact', re.I)
 # A site-address field whose name suggests the owner's mailing address is not passed on.
 NOT_A_SITE_ADDRESS = re.compile('mail|taxpayer|ownr|owner(?!ship)|care|contact|phone|email', re.I)
@@ -64,8 +74,9 @@ MAX_OWNER_FIELDS = 4
 # King County, WA: the layer in the manifest (Property/KingCo_Parcels/MapServer/0) carries
 # the parcel number and nothing else, so the map could show only that. The county publishes
 # land use, land and building value, size and zoning on its own property-information layer
-# on the same server (checked 2026-11-26). That layer also carries a street address and a
-# property name; neither is listed here, and no owner field is listed, so none is asked for.
+# on the same server (checked 2026-11-26), with the street address and a property name
+# (listed since 2026-11-30). That layer carries no owner or mailing field (checked
+# 2026-11-30), so King County parcels show no owner.
 MAP_ONLY_SOURCE = {
     '53033': {
         'source_url': 'https://gismaps.kingcounty.gov/arcgis/rest/services/Property/KingCo_PropertyInfo/MapServer/2/query',
@@ -77,6 +88,8 @@ MAP_ONLY_SOURCE = {
             'improvement_value': 'APPR_IMPR',
             'acreage': 'KCA_ACRES',
             'zoning': 'KCA_ZONING',
+            'situs_address': 'ADDR_FULL+POSTALCTYNAME+ZIP5',
+            'property_name': 'PROP_NAME',
         },
     },
 }
@@ -153,14 +166,35 @@ def owner_fields(entry, barred):
     return '|'.join(keep[:MAX_OWNER_FIELDS])
 
 
+def field_list(raw):
+    """'A', 'A|B' or 'A+B' -> ['A', 'B'] when every part is a plain field name, else []."""
+    if not isinstance(raw, str) or not raw.strip():
+        return []
+    parts = [part.strip() for part in re.split(r'[|+]', raw) if part.strip()]
+    return parts if parts and all(SIMPLE_FIELD.match(part) for part in parts) else []
+
+
 def site_field(entry, barred):
-    """Return the source field that holds the parcel's own street address, or ''."""
+    """Return 'FIELD' or 'FIELD+FIELD' naming the parcel's own street address, or ''."""
     if 'situs_address' in barred:
         return ''
-    field = (entry.get('field_map') or {}).get('situs_address')
-    if isinstance(field, str) and SIMPLE_FIELD.match(field) and not NOT_A_SITE_ADDRESS.search(field):
-        return field
-    return ''
+    parts = field_list((entry.get('field_map') or {}).get('situs_address'))
+    if not parts or any(NOT_A_SITE_ADDRESS.search(part) for part in parts):
+        return ''
+    return '+'.join(parts[:MAX_PART_FIELDS])
+
+
+def mail_fields(entry, barred):
+    """Return 'ma=F+F;mc=F;ms=F;mz=F' naming the owner's mailing-address fields, or ''."""
+    field_map = entry.get('field_map') or {}
+    out = []
+    for key, column in MAIL_PARTS:
+        if column in barred:
+            continue
+        parts = field_list(field_map.get(column))
+        if parts:
+            out.append(key + '=' + '+'.join(parts[:MAX_PART_FIELDS]))
+    return ';'.join(out)
 
 
 def main(src, manifest_path, dest):
@@ -183,7 +217,7 @@ def main(src, manifest_path, dest):
     cats = collections.Counter()
     total = 0
     live = 0
-    with_owner = with_site = barred_live = map_only = 0
+    with_owner = with_site = with_mail = barred_live = map_only = 0
     for feat in feats:
         props = feat['properties']
         cat = category(props)
@@ -208,8 +242,7 @@ def main(src, manifest_path, dest):
                 'mail': round(float(props.get('mail_cov') or 0), 3),
                 'landuse': round(float(props.get('landuse_cov') or 0), 3),
             })
-            # A map-only source replaces the manifest entry whole, and goes through the same
-            # checks. It names no owner or address field, so none is passed for that county.
+            # A map-only source replaces the manifest entry whole, and goes through the same checks.
             entry = MAP_ONLY_SOURCE.get(props['fips']) or manifest.get(props['fips']) or {}
             if props['fips'] in MAP_ONLY_SOURCE:
                 map_only += 1
@@ -229,17 +262,20 @@ def main(src, manifest_path, dest):
                 if owners:
                     with_owner += 1
                     row['o'] = owners
-                    # The site address is shown only next to an owner, so it is passed only with one.
-                    site = site_field(entry, barred)
-                    if site:
-                        with_site += 1
-                        row['sa'] = site
+                site = site_field(entry, barred)
+                if site:
+                    with_site += 1
+                    row['sa'] = site
+                mail = mail_fields(entry, barred)
+                if mail:
+                    with_mail += 1
+                    row['m'] = mail
         out.append({'type': 'Feature', 'properties': row, 'geometry': feat['geometry']})
 
     body = json.dumps({'type': 'FeatureCollection', 'features': out},
                       separators=(',', ':'), ensure_ascii=False)
     with open(dest, 'w', encoding='utf-8', newline='\n') as fh:
-        fh.write('// County-level coverage status, public source addresses and field names. No parcel records, no owner names.\n')
+        fh.write('// County-level coverage status, public source addresses and field names. No parcel records, no owner names, no addresses.\n')
         fh.write('window.COUNTY_STATUS = ')
         fh.write(body)
         fh.write(';\n')
@@ -249,7 +285,7 @@ def main(src, manifest_path, dest):
     print('counties excluding Puerto Rico', len(out) - cats['pr'])
     print('store counties with a live map-service address', live)
     print('  of those: owner field passed', with_owner, '| site-address field passed', with_site,
-          '| in a state the policy bars', barred_live)
+          '| mailing-address fields passed', with_mail, '| in a state the policy bars', barred_live)
     print('  of those: drawn from a map-only source (MAP_ONLY_SOURCE)', map_only)
 
 

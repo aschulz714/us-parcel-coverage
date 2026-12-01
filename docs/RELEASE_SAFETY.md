@@ -15,8 +15,10 @@ delete, or mutate remote artifacts.
   same-volume temporary files followed by atomic replacement.
 - A registered value overlay that cannot be read or applied fails normalization.
 - `config/publication_policy.json` controls fields permitted in PMTiles. New
-  Jersey currently suppresses `owner`, `owner_norm`, `owner_family`, and
-  `situs_address` pending privacy review and a protected-address workflow.
+  Jersey currently suppresses `owner`, `owner_norm`, `owner_family`,
+  `situs_address`, `mailing_address`, `mail_city`, `mail_state` and `mail_zip`
+  pending privacy review and a protected-address workflow. The live coverage map
+  follows the same policy: it never asks New Jersey servers for these fields.
 - `src/build_release_manifest.py` reconciles artifacts, checks source-rights
   metadata and permissions, checks publication-policy versions and suppression
   records, records code/data hashes, and exits nonzero while blockers remain.
