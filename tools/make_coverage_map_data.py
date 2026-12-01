@@ -166,34 +166,41 @@ def owner_fields(entry, barred):
     return '|'.join(keep[:MAX_OWNER_FIELDS])
 
 
-def field_list(raw):
-    """'A', 'A|B' or 'A+B' -> ['A', 'B'] when every part is a plain field name, else []."""
-    if not isinstance(raw, str) or not raw.strip():
-        return []
-    parts = [part.strip() for part in re.split(r'[|+]', raw) if part.strip()]
-    return parts if parts and all(SIMPLE_FIELD.match(part) for part in parts) else []
+def field_list(raw, drop=()):
+    """'A', 'A|B' or 'A+B' -> (['A', 'B'], separator) when every part is a plain field name,
+    else ([], ''). The separator keeps the pipeline's meaning (src/normalize.py): '+' joins
+    the parts with spaces, '|' takes the first part that is filled. Mixed separators are not used."""
+    if not isinstance(raw, str) or not raw.strip() or ('+' in raw and '|' in raw):
+        return [], ''
+    sep = '+' if '+' in raw else '|'
+    parts = [part.strip() for part in raw.split(sep) if part.strip() and part.strip() not in drop]
+    if parts and all(SIMPLE_FIELD.match(part) for part in parts):
+        return parts, sep
+    return [], ''
 
 
 def site_field(entry, barred):
     """Return 'FIELD' or 'FIELD+FIELD' naming the parcel's own street address, or ''."""
     if 'situs_address' in barred:
         return ''
-    parts = field_list((entry.get('field_map') or {}).get('situs_address'))
+    parts, sep = field_list((entry.get('field_map') or {}).get('situs_address'))
     if not parts or any(NOT_A_SITE_ADDRESS.search(part) for part in parts):
         return ''
-    return '+'.join(parts[:MAX_PART_FIELDS])
+    return sep.join(parts[:MAX_PART_FIELDS])
 
 
 def mail_fields(entry, barred):
-    """Return 'ma=F+F;mc=F;ms=F;mz=F' naming the owner's mailing-address fields, or ''."""
+    """Return 'ma=F+F;mc=F;ms=F|F;mz=F' naming the owner's mailing-address fields, or ''."""
     field_map = entry.get('field_map') or {}
     out = []
     for key, column in MAIL_PARTS:
         if column in barred:
             continue
-        parts = field_list(field_map.get(column))
+        # 'ZIP3' marks a state derived from the ZIP code, and 'mail_zip' names the store's own
+        # column; neither is a field on the county's layer.
+        parts, sep = field_list(field_map.get(column), drop=('ZIP3', 'mail_zip'))
         if parts:
-            out.append(key + '=' + '+'.join(parts[:MAX_PART_FIELDS]))
+            out.append(key + '=' + sep.join(parts[:MAX_PART_FIELDS]))
     return ';'.join(out)
 
 

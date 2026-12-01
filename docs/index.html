@@ -711,11 +711,17 @@
   // of these field names in the data file, so they are never asked for there.
   // (Until 2026-11-30 an owner's name was shown only when it plainly read as an organization.)
 
-  // 'A+B|C' -> ['A', 'B', 'C']
-  function fieldNames(s) { return s ? String(s).split(/[|+]/).filter(Boolean) : []; }
-  // The mailing-address parts the catalog names for a county, as [short key, [field names]].
+  // A field list from the catalog: 'A+B' joins the parts with spaces, 'A|B' takes the first
+  // part that is filled (the store's own pipeline reads them the same way).
+  function fieldSpec(s) {
+    s = s ? String(s) : '';
+    var sep = s.indexOf('+') >= 0 ? '+' : '|';
+    return { fields: s.split(sep).filter(Boolean), first: sep === '|' };
+  }
+  function fieldNames(s) { return fieldSpec(s).fields; }
+  // The mailing-address parts the catalog names for a county, as [short key, spec].
   function mailParts(p) {
-    return p.m ? String(p.m).split(';').map(function (kv) { var i = kv.indexOf('='); return [kv.slice(0, i), fieldNames(kv.slice(i + 1))]; }) : [];
+    return p.m ? String(p.m).split(';').map(function (kv) { var i = kv.indexOf('='); return [kv.slice(0, i), fieldSpec(kv.slice(i + 1))]; }) : [];
   }
   // Tidy one value a county sends: single spaces, no stray separators, no filler.
   function tidy(v) {
@@ -723,11 +729,30 @@
       .replace(/^[ ,;]+|[ ,;]+$/g, '').trim();
     return /^(?:null|none|n\/a|unknown|0+)$/i.test(t) ? '' : t;
   }
-  // The values of several fields of one record, blanks and repeats dropped, joined by spaces.
-  function joined(low, fields) {
+  // The value of a field list for one record: the first filled part, or the parts joined by
+  // spaces with blanks and repeats dropped.
+  function joined(low, spec) {
     var out = [];
-    fields.forEach(function (n) { var v = tidy(pickField(low, n)); if (v && out.indexOf(v) < 0) out.push(v); });
+    for (var i = 0; i < spec.fields.length; i++) {
+      var v = tidy(pickField(low, spec.fields[i]));
+      if (!v) continue;
+      if (spec.first) return v;
+      if (out.indexOf(v) < 0) out.push(v);
+    }
     return out.join(' ');
+  }
+  // One record's street address and mailing address, as shown.
+  function addressesOf(low, plan) {
+    var site = joined(low, plan.site);
+    // A bare house number or a county's "unknown" filler is not an address worth showing.
+    if (!/[A-Za-z]{2}/.test(site) || /\bunknown\b/i.test(site) || /^0+\b/.test(site)) site = '';
+    var m = {};
+    plan.mail.forEach(function (kv) { m[kv[0]] = joined(low, kv[1]); });
+    // Some counties keep city and state in one field named for both parts.
+    if (m.ms && m.ms === m.mc) m.ms = '';
+    var mail = [m.ma, m.mc, [m.ms, m.mz].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    if (!/[A-Za-z0-9]{2}/.test(mail)) mail = '';
+    return { site: site.slice(0, 120), mail: mail.slice(0, 160) };
   }
   // What to ask a county's server for one parcel: the owner, site-address and mailing fields
   // the catalog names and the layer has. null = do not ask. The request must be narrowed to
@@ -740,20 +765,21 @@
     if (!known) return null;
     function typeOf(name) { var k = name.toLowerCase(); return known[k] || known[k.split('.').pop()] || ''; }
     function has(name) { return !!typeOf(name); }
-    var owners = fieldNames(p.o).filter(has).slice(0, 4), site = fieldNames(p.sa).filter(has).slice(0, 6), mail = [];
-    mailParts(p).forEach(function (kv) { var f = kv[1].filter(has); if (f.length) mail.push([kv[0], f]); });
+    var owners = fieldNames(p.o).filter(has).slice(0, 4), siteSpec = fieldSpec(p.sa), mail = [];
+    var site = { fields: siteSpec.fields.filter(has).slice(0, 6), first: siteSpec.first };
+    mailParts(p).forEach(function (kv) { var f = kv[1].fields.filter(has); if (f.length) mail.push([kv[0], { fields: f, first: kv[1].first }]); });
     var pnType = typeOf(p.pn), where = '';
     if (pnType === 'esriFieldTypeString') where = p.pn + "='" + parcelNumber.replace(/'/g, "''") + "'";
     else if (/Integer|Double|Single|OID/.test(pnType) && /^-?\d+(\.\d+)?$/.test(parcelNumber)) where = p.pn + '=' + parcelNumber;
-    if (!where || !(owners.length || site.length || mail.length)) return null;
+    if (!where || !(owners.length || site.fields.length || mail.length)) return null;
     return { owners: owners, site: site, mail: mail, pn: p.pn, where: where };
   }
   // Ask for the owner and addresses of the parcel under one point. state: 'shown', 'blank'
   // (the county sent none of them), 'missing', 'many' (more than six records share the number).
   var ownerCtl = null;
   function askPerson(p, plan, x, y, pn, signal, tries) {
-    var fields = plan.owners.concat(plan.site);
-    plan.mail.forEach(function (kv) { fields = fields.concat(kv[1]); });
+    var fields = plan.owners.concat(plan.site.fields);
+    plan.mail.forEach(function (kv) { fields = fields.concat(kv[1].fields); });
     fields.push(plan.pn);
     fields = fields.filter(function (f, i) { return fields.indexOf(f) === i; });
     // Asks for the clicked parcel only: its number, at the point clicked.
@@ -784,14 +810,12 @@
           if (v && v.length <= 120 && !seen[key]) { seen[key] = true; owners.push(v); }
         });
       });
-      var site = joined(rows[0], plan.site);
-      // A bare house number is not an address worth showing.
-      if (!/[A-Za-z]{2}/.test(site)) site = '';
-      var m = {};
-      plan.mail.forEach(function (kv) { m[kv[0]] = joined(rows[0], kv[1]); });
-      var mail = [m.ma, m.mc, [m.ms, m.mz].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-      if (!/[A-Za-z0-9]{2}/.test(mail)) mail = '';
-      return { state: owners.length || site || mail ? 'shown' : 'blank', owners: owners, site: site.slice(0, 120), mail: mail.slice(0, 160) };
+      // Addresses are shown only when every record for the parcel number gives the same one,
+      // so one owner's mailing address is never shown next to another owner's name.
+      var addr = rows.map(function (low) { return addressesOf(low, plan); });
+      var site = addr.every(function (a) { return a.site === addr[0].site; }) ? addr[0].site : '';
+      var mail = addr.every(function (a) { return a.mail === addr[0].mail; }) ? addr[0].mail : '';
+      return { state: owners.length || site || mail ? 'shown' : 'blank', owners: owners, site: site, mail: mail, records: rows.length };
     }).catch(function (err) {
       tries = tries || 1;
       // One more try after a server hiccup or no answer. Not after a plain refusal.
