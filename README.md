@@ -37,6 +37,36 @@ only when it plainly read as an organization.
 A county draws only while its server still answers at that address and allows other websites
 to read it.
 
+## Removal requests
+
+To have an owner's name or address taken off the map, email alex@alexjschulz.com. A request
+is acted on within 72 hours, the shortest deadline in the laws that can apply (the federal
+Daniel Anderl Judicial Security and Privacy Act and Maryland's judicial privacy law):
+
+1. Find the county's five-digit FIPS code (its `fips` in `docs/counties.js`).
+2. Add the county under `"counties"` in `config/publication_policy.json`:
+
+   ```json
+   "counties": {
+    "53063": {
+     "exclude_fields": ["owner", "owner_norm", "owner_family", "situs_address",
+                        "mailing_address", "mail_city", "mail_state", "mail_zip"],
+     "reason": "removal request",
+     "added": "2026-12-01"
+    }
+   }
+   ```
+
+3. Rebuild the map data with `python tools/make_coverage_map_data.py
+   output/counties_status.geojson data/parcels/manifest.json docs/counties.js`. Its last line
+   names the counties withheld. It stops, and writes nothing, if a code or field name is wrong.
+4. Push, check that a click in that county shows no owner or address, and tell the requester.
+
+The whole county is withheld, never one parcel: a public list of withheld parcels would show
+where the people who asked live. Names, parcel numbers and addresses from a request stay out
+of this repository, its commits and its issues. Map tiles cannot apply a county rule yet, so
+the release gate blocks a tile release while any county rule exists.
+
 ## What is in this repository
 
 | Folder | What it holds |
@@ -44,7 +74,7 @@ to read it.
 | `src/` | The pipeline: pull a county's parcels, put them in one schema, standardize owners and land use, clean values, build map tiles, back up. Also the live owner lookup (`resolve.py`). |
 | `adapters/` | Readers for the common county map-service types. |
 | `qa/` | Regression tests and the validation suite. |
-| `config/` | The publication policy: which fields may be published, state by state. |
+| `config/` | The publication policy: which fields may be published, state by state, plus counties withheld after a removal request. |
 | `data/parcels/manifest.json` | One entry per county in the store: source address, field mapping, record count, fill rates, and dates. |
 | `src/county_methods.csv` | One row per county or county-equivalent (3,230 rows: 3,221 county-equivalents plus 9 alias rows for Connecticut's planning regions): how its owner record can be reached, or why it cannot. |
 | `data/landuse_codes/` | Land-use code tables by state. |

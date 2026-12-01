@@ -205,6 +205,13 @@ def build_release_manifest(root=ROOT, source_manifest_path=SOURCE_MANIFEST,
             blockers.append({"scope": state, "issue": "sensitive_fields_published",
                              "fields": published_sensitive})
 
+    # PMTiles are built state by state and cannot apply a county rule (a removal request
+    # honored on the live map). Block any release while one exists and tiles are staged.
+    county_rules = sorted((policy.get("counties") or {}).keys())
+    if county_rules and any((entry or {}).get("pmtiles") for entry in states.values()):
+        blockers.append({"scope": "counties", "issue": "county_withholding_not_supported_in_tiles",
+                         "counties": county_rules})
+
     artifacts = {
         "source_manifest": {
             "path": _relative(source_manifest_path, root), "sha256": source_hash,

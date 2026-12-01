@@ -90,13 +90,16 @@ class ReleaseSafetyTests(unittest.TestCase):
         })
         policy_path = os.path.join(config_dir, "publication_policy.json")
         with open(os.path.join(ROOT, "config", "publication_policy.json"), encoding="utf-8") as handle:
-            atomic_write_json(policy_path, json.load(handle))
+            real_policy = json.load(handle)
+        atomic_write_json(policy_path, real_policy)
+        # What build_tiles records for New Jersey under the current policy.
+        nj_suppressed = list(real_policy["states"]["NJ"]["exclude_fields"])
         states_path = os.path.join(output_dir, "states.json")
         atomic_write_json(states_path, {"nj": {
             "pmtiles": "parcels_nj.pmtiles",
             "publication_policy_version": 1,
             "published_fields": ["apn"],
-            "suppressed_fields": ["owner", "owner_norm", "owner_family", "situs_address"],
+            "suppressed_fields": nj_suppressed,
         }})
         release = build_release_manifest(
             root=self.temp, source_manifest_path=source_manifest,
@@ -125,14 +128,23 @@ class ReleaseSafetyTests(unittest.TestCase):
             sources = json.load(handle)
         sources["34001"]["redistribution_allowed"] = False
         atomic_write_json(source_manifest, sources)
-        states["nj"]["suppressed_fields"] = [
-            "owner", "owner_norm", "owner_family", "situs_address"]
+        states["nj"]["suppressed_fields"] = nj_suppressed
         atomic_write_json(states_path, states)
         blocked = build_release_manifest(
             root=self.temp, source_manifest_path=source_manifest,
             policy_path=policy_path, output_dir=output_dir)
         issues = [item["issue"] for item in blocked["release_gate"]["blockers"]]
         self.assertIn("redistribution_not_allowed_or_unverified", issues)
+        self.assertNotIn("county_withholding_not_supported_in_tiles", issues)
+
+        # A county rule (a removal request honored on the live map) blocks a tile release.
+        atomic_write_json(policy_path, dict(real_policy, counties={
+            "34023": {"exclude_fields": nj_suppressed, "reason": "removal request"}}))
+        blocked = build_release_manifest(
+            root=self.temp, source_manifest_path=source_manifest,
+            policy_path=policy_path, output_dir=output_dir)
+        issues = [item["issue"] for item in blocked["release_gate"]["blockers"]]
+        self.assertIn("county_withholding_not_supported_in_tiles", issues)
 
 
 if __name__ == "__main__":

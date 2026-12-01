@@ -19,6 +19,12 @@ delete, or mutate remote artifacts.
   `situs_address`, `mailing_address`, `mail_city`, `mail_state` and `mail_zip`
   pending privacy review and a protected-address workflow. The live coverage map
   follows the same policy: it never asks New Jersey servers for these fields.
+- A county entry under `counties` in the same policy withholds that county's
+  owner and address fields on the live coverage map. This is how a removal
+  request is honored (README, "Removal requests"). PMTiles are built state by
+  state and cannot apply it yet, so `src/build_release_manifest.py` blocks a
+  release (`county_withholding_not_supported_in_tiles`) while any county rule
+  exists and tiles are staged.
 - `src/build_release_manifest.py` reconciles artifacts, checks source-rights
   metadata and permissions, checks publication-policy versions and suppression
   records, records code/data hashes, and exits nonzero while blockers remain.

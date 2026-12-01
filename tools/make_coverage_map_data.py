@@ -9,8 +9,10 @@ The map page reads one small file. This script makes that file from two inputs:
      its fields for facts about the land (land use, value, size, year built,
      building size, zoning, last sale), and the names of its owner,
      site-address and mailing-address fields
-  3. the publication policy (config/publication_policy.json): states whose
-     owner and address fields must not be passed to the map at all
+  3. the publication policy (config/publication_policy.json): states, and single
+     counties, whose owner and address fields must not be passed to the map at
+     all. A county rule is how a removal request is honored (README, "Removal
+     requests"); the build stops if a county rule names an unknown county or field.
 
 One county (King, WA) is drawn from a different public layer of the same county
 than the manifest names. See MAP_ONLY_SOURCE below.
@@ -22,8 +24,9 @@ The map uses the source address to draw parcel outlines live from the county's
 own server when a visitor zooms in. When a visitor clicks one parcel, the map
 asks that server, for that one parcel only, for its owner's name, its street
 address and the owner's mailing address, and shows what the county sends. The
-page keeps nothing. States the publication policy bars (New Jersey) get none of
-those field names, so the map never asks for them there. Only secure (https)
+page keeps nothing. States the publication policy bars (New Jersey), and
+counties it bars one by one, get none of those field names, so the map never asks
+for them there. Only secure (https)
 ArcGIS layer addresses are passed through, because a secure page cannot call
 anything else.
 
@@ -145,10 +148,48 @@ def extra_fields(entry):
     return ';'.join(out)
 
 
-def excluded_columns(policy, state):
-    """Columns the publication policy bars for a state."""
+def excluded_columns(policy, state, fips=''):
+    """Columns the publication policy bars for one county: its state's rule (or the default),
+    plus the county's own rule if it has one."""
     rule = (policy.get('states') or {}).get(state) or policy.get('default') or {}
-    return set(rule.get('exclude_fields') or [])
+    county = (policy.get('counties') or {}).get(fips) or {}
+    return set(rule.get('exclude_fields') or []) | set(county.get('exclude_fields') or [])
+
+
+# The only columns a county rule may name: the owner and address columns the map can ask for.
+PERSON_COLUMNS = ('owner', 'owner_norm', 'owner_family', 'situs_address',
+                  'mailing_address', 'mail_city', 'mail_state', 'mail_zip')
+
+
+def check_policy(policy, known_fips):
+    """Stop the build when a county rule could fail to take effect. A removal request that
+    hides nothing because of a typo must fail here, loudly, and never ship quietly."""
+    rules = policy.get('counties') or {}
+    if not isinstance(rules, dict):
+        sys.exit('publication policy: "counties" must be an object keyed by county FIPS code')
+    problems = []
+    for fips, rule in rules.items():
+        if not re.fullmatch(r'[0-9]{5}', str(fips)) or fips not in known_fips:
+            problems.append(f'{fips!r} is not the five-digit FIPS code of a county on the map')
+        fields = rule.get('exclude_fields') if isinstance(rule, dict) else None
+        if not isinstance(fields, list) or not fields:
+            problems.append(f'{fips}: exclude_fields must be a non-empty list')
+        else:
+            unknown = sorted(set(fields) - set(PERSON_COLUMNS))
+            if unknown:
+                problems.append(f'{fips}: unknown field names {unknown}; use only {list(PERSON_COLUMNS)}')
+    if problems:
+        sys.exit('publication policy county rules:\n  ' + '\n  '.join(problems))
+
+
+def withheld_ok(row, barred):
+    """True when a county's output row names none of the fields that are barred for it."""
+    if 'owner' in barred and row.get('o'):
+        return False
+    if 'situs_address' in barred and row.get('sa'):
+        return False
+    parts = {kv.split('=', 1)[0] for kv in (row.get('m') or '').split(';') if kv}
+    return not any(column in barred and key in parts for key, column in MAIL_PARTS)
 
 
 def owner_fields(entry, barred):
@@ -204,13 +245,15 @@ def mail_fields(entry, barred):
     return ';'.join(out)
 
 
-def main(src, manifest_path, dest):
+def main(src, manifest_path, dest, policy_path=POLICY_PATH):
     with open(src, encoding='utf-8') as fh:
         feats = json.load(fh)['features']
     with open(manifest_path, encoding='utf-8') as fh:
         manifest = json.load(fh)
-    with open(POLICY_PATH, encoding='utf-8') as fh:
+    with open(policy_path, encoding='utf-8') as fh:
         policy = json.load(fh)
+    check_policy(policy, {feat['properties']['fips'] for feat in feats})
+    county_rules = policy.get('counties') or {}
 
     # State abbreviation by FIPS prefix, learned from counties that carry one.
     state_by_prefix = {}
@@ -225,6 +268,7 @@ def main(src, manifest_path, dest):
     total = 0
     live = 0
     with_owner = with_site = with_mail = barred_live = map_only = 0
+    withheld = []
     for feat in feats:
         props = feat['properties']
         cat = category(props)
@@ -262,7 +306,7 @@ def main(src, manifest_path, dest):
                 extras = extra_fields(entry)
                 if extras:
                     row['x'] = extras
-                barred = excluded_columns(policy, row['st'])
+                barred = excluded_columns(policy, row['st'], row['fips'])
                 if barred:
                     barred_live += 1
                 owners = owner_fields(entry, barred)
@@ -277,7 +321,17 @@ def main(src, manifest_path, dest):
                 if mail:
                     with_mail += 1
                     row['m'] = mail
+        if row['fips'] in county_rules:
+            withheld.append(f"{row['fips']} {row['name']} {row['st']}")
         out.append({'type': 'Feature', 'properties': row, 'geometry': feat['geometry']})
+
+    # Every county rule must leave its county with none of the barred fields. Check the
+    # output itself, and write nothing if one slipped through.
+    rows = {f['properties']['fips']: f['properties'] for f in out}
+    leaks = [fips for fips in county_rules
+             if not withheld_ok(rows[fips], excluded_columns(policy, rows[fips]['st'], fips))]
+    if leaks:
+        sys.exit(f'county rules not applied for {leaks}; nothing written')
 
     body = json.dumps({'type': 'FeatureCollection', 'features': out},
                       separators=(',', ':'), ensure_ascii=False)
@@ -292,7 +346,8 @@ def main(src, manifest_path, dest):
     print('counties excluding Puerto Rico', len(out) - cats['pr'])
     print('store counties with a live map-service address', live)
     print('  of those: owner field passed', with_owner, '| site-address field passed', with_site,
-          '| mailing-address fields passed', with_mail, '| in a state the policy bars', barred_live)
+          '| mailing-address fields passed', with_mail, '| barred by the policy (state or county)', barred_live)
+    print('counties withheld by a county rule:', '; '.join(withheld) if withheld else 'none')
     print('  of those: drawn from a map-only source (MAP_ONLY_SOURCE)', map_only)
 
 
