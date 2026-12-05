@@ -63,8 +63,10 @@
   #pstatus[data-state="error"] { border-color: var(--signal); }
   #parcel-info { border-bottom: 1px solid var(--rule); margin-bottom: 14px; padding-bottom: 6px; }
   #b3d { position: absolute; left: 10px; top: 10px; z-index: 2; box-shadow: 0 1px 3px rgba(23,34,46,.18); }
-  /* On a wide map the credit line sits open at the bottom right: keep the status clear of it. */
+  /* The credit line sits open at the bottom right except on a phone. On a wide map the status
+     stops short of it; on a narrower one there is no room beside it, so the status sits above it. */
   @container (min-width: 720px) { #pstatus { max-width: calc(100% - 380px); } }
+  @media (min-width: 641px) { @container (max-width: 719.98px) { #pstatus { bottom: 40px; max-width: calc(100% - 20px); } } }
   @media (max-width: 860px) {
     .main { grid-template-columns: 1fr; }
     #map { height: 62vh; min-height: 380px; }
