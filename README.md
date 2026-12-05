@@ -46,6 +46,10 @@ only when it plainly read as an organization.
 A county draws only while its server still answers at that address and allows other websites
 to read it.
 
+Shown inside a frame on another page, the map page leaves out its own heading and totals so
+the map is on the first screen; the notes under the map, with the address for removal
+requests, stay. `?embed=1` or `?embed=0` in the address turns this on or off by hand.
+
 ## Removal requests
 
 To have an owner's name or address taken off the map, email alex@alexjschulz.com. A request

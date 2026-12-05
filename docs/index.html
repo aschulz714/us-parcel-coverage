@@ -99,7 +99,23 @@
     footer { order: 10; }
     button.chip { padding: 6px 10px; }
   }
+  /* Shown inside a frame on another page, this page leaves out its own heading and totals,
+     which the framing page already gives, so the map is on the first screen. The notes under
+     the map stay: they say where to ask for a name or address to be taken off. */
+  html.embed header, html.embed .stats { display: none; }
+  html.embed .wrap { padding-top: 12px; }
+  @media (min-width: 861px) { html.embed #map { height: clamp(430px, calc(100vh - 150px), 700px); } }
+  @media (min-width: 641px) and (max-width: 860px) { html.embed #map { height: clamp(380px, calc(100vh - 200px), 700px); } }
 </style>
+<script>
+  // Inside a frame on another page, show the map without this page's own heading and totals.
+  // ?embed=1 or ?embed=0 in the address turns that on or off by hand.
+  (function () {
+    var asked = /[?&]embed=([01])(?:&|$)/.exec(location.search), framed;
+    try { framed = window.self !== window.top; } catch (e) { framed = true; }
+    if (asked ? asked[1] === '1' : framed) document.documentElement.className += ' embed';
+  })();
+</script>
 </head>
 <body>
 <div class="wrap">
