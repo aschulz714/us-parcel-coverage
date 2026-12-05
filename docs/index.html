@@ -58,10 +58,13 @@
   footer { color: var(--ink-muted); font-size: 13px; padding: 16px 0 34px; max-width: 860px; }
   footer p { margin: 6px 0; }
   .note { margin-top: 10px; font-size: 13px; color: var(--ink-muted); }
-  .mapwrap { position: relative; min-width: 0; align-self: start; }
+  .mapwrap { position: relative; min-width: 0; align-self: start; container-type: inline-size; }
   #pstatus { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 64px); background: rgba(250,247,238,.96); border: 1px solid var(--rule); border-radius: 3px; padding: 6px 10px; font-size: 13px; line-height: 1.35; color: var(--ink); pointer-events: none; }
   #pstatus[data-state="error"] { border-color: var(--signal); }
   #parcel-info { border-bottom: 1px solid var(--rule); margin-bottom: 14px; padding-bottom: 6px; }
+  #b3d { position: absolute; left: 10px; top: 10px; z-index: 2; box-shadow: 0 1px 3px rgba(23,34,46,.18); }
+  /* On a wide map the credit line sits open at the bottom right: keep the status clear of it. */
+  @container (min-width: 720px) { #pstatus { max-width: calc(100% - 380px); } }
   @media (max-width: 860px) {
     .main { grid-template-columns: 1fr; }
     #map { height: 62vh; min-height: 380px; }
@@ -143,6 +146,7 @@
   <div class="main">
     <div class="mapwrap">
       <div id="map" role="application" aria-label="Map of US counties colored by parcel-record coverage"></div>
+      <button class="chip" id="b3d" aria-pressed="true" hidden>3D buildings</button>
       <div id="pstatus" role="status" aria-live="polite" data-state="idle" hidden></div>
     </div>
     <aside id="panel" aria-live="polite">
@@ -156,7 +160,7 @@
   <div class="legend" id="legend"></div>
 
   <footer>
-    <p><strong>What this page shows.</strong> County totals from the store: how many parcel records it holds, where they came from, and how often each field is filled. Zoomed in close, it also draws parcel outlines straight from the county's own public server. Click one for its parcel number and, where the county's server has them, its land use, value, size, year built, building size, zoning and last sale. A click also asks that server for the one parcel clicked: who owns it, its street address and the owner's mailing address, shown as the county records them. These are public records the county itself publishes. The page keeps none of it. New Jersey counties are not asked for owners or addresses at all. None of this comes from the store. To have an owner's name or address taken off this map, email <a href="mailto:alex@alexjschulz.com">alex@alexjschulz.com</a>.</p>
+    <p><strong>What this page shows.</strong> County totals from the store: how many parcel records it holds, where they came from, and how often each field is filled. Zoomed in close, it also draws parcel outlines straight from the county's own public server. Click one for its parcel number and, where the county's server has them, its land use, value, size, year built, building size, zoning and last sale. A click also asks that server for the one parcel clicked: who owns it, its street address and the owner's mailing address, shown as the county records them. These are public records the county itself publishes. The page keeps none of it. New Jersey counties are not asked for owners or addresses at all. None of this comes from the store. Zoomed in, the map tilts and draws buildings in 3D; the button on the map lays it flat. The building shapes and heights are OpenStreetMap's, carried in the background map. A building with no height on record is drawn 5 meters tall, and a building missing from OpenStreetMap is not drawn. To have an owner's name or address taken off this map, email <a href="mailto:alex@alexjschulz.com">alex@alexjschulz.com</a>.</p>
     <p><strong>What "filled" means.</strong> The share of a county's records where the field has a value. It does not measure whether the value is correct.</p>
     <p><strong>Limits.</strong> Counts are from the July 2026 build. A source date is recorded for about a third of the counties in the store. Puerto Rico's 78 municipios are recorded but are outside the store.</p>
     <p><strong>Code and method.</strong> <a href="https://github.com/aschulz714/us-parcel-coverage" style="color:inherit" target="_blank" rel="noopener">github.com/aschulz714/us-parcel-coverage</a></p>
@@ -280,12 +284,67 @@
     map.addLayer({ id: 'county-pick', type: 'line', source: 'counties', paint: { 'line-color': '#17222e', 'line-width': ['case', ['boolean', ['feature-state', 'picked'], false], 2.4, 0] } });
     map.addSource('parcels', { type: 'geojson', data: EMPTY });
     map.addSource('parcel-pick', { type: 'geojson', data: EMPTY });
-    map.addLayer({ id: 'parcel-line', type: 'line', source: 'parcels', paint: { 'line-color': '#17222e', 'line-opacity': 0.82, 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.6, 18, 1.6] } });
+    // Buildings come from the background map's own tiles (OpenStreetMap shapes), so they cost
+    // no extra request. With the plain fallback background there are none and the map stays flat.
+    has3d = !!map.getSource('openmaptiles');
+    // With buildings, the outlines go under them and under the street names, so a building
+    // stands on its parcel instead of having lines drawn across its walls.
+    map.addLayer({ id: 'parcel-line', type: 'line', source: 'parcels', paint: { 'line-color': '#17222e', 'line-opacity': 0.82, 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.6, 18, 1.6] } }, has3d ? firstSymbol : undefined);
+    if (has3d) {
+      try {
+        if (map.getLayer('building')) {
+          map.setPaintProperty('building', 'fill-color', '#ddd6c5');
+          map.setPaintProperty('building', 'fill-outline-color', '#bdb49e');
+        }
+        map.addLayer({
+          id: 'building-3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: TILT_ZOOM,
+          filter: ['!', ['has', 'hide_3d']],
+          paint: {
+            'fill-extrusion-color': ['interpolate', ['linear'], ['get', 'render_height'], 0, '#e6e0cf', 40, '#d0c8b3', 160, '#aca38c'],
+            'fill-extrusion-height': ['get', 'render_height'],
+            'fill-extrusion-base': ['get', 'render_min_height'],
+            'fill-extrusion-opacity': 0.7
+          }
+        }, firstSymbol);
+      } catch (err) { has3d = false; }
+    }
     map.addLayer({ id: 'parcel-pick', type: 'line', source: 'parcel-pick', paint: { 'line-color': '#b8402c', 'line-width': 3 } });
     document.getElementById('map').setAttribute('data-ready', '1');
     foldCredit();
+    syncTilt(true);
     scheduleParcels();
   }
+
+  // ---- Buildings in 3D ----
+  // Zoomed in to parcel level the map tilts and the buildings stand up. The button on the map
+  // lays it flat again. Building heights are in the background tiles from zoom 14 on.
+  var PITCH = 45, TILT_ZOOM = 14;
+  var has3d = false, want3d = true;
+  var tiltGoal = null;   // the tilt an unfinished move of the page's own is heading for
+  var b3d = document.getElementById('b3d');
+  function tiltAt(z) { return has3d && want3d && z >= TILT_ZOOM; }
+  // Run after every map move. Zoomed out, or switched off: lay a tilted map flat. Zoomed in with
+  // 3D on: tilt a flat map, and finish a tilt of the page's own that a further zoom cut short.
+  // A tilt the visitor set by hand while zoomed in is left alone.
+  function syncTilt(quick) {
+    if (!has3d || !map.getLayer('building-3d')) { b3d.hidden = true; return; }
+    var z = map.getZoom(), on = tiltAt(z), pitch = map.getPitch(), goal = null;
+    b3d.hidden = z < TILT_ZOOM;
+    if (!on) { if (pitch > 0.5) goal = 0; }
+    else if (pitch < 0.5 || (tiltGoal === PITCH && Math.abs(pitch - PITCH) > 0.5)) goal = PITCH;
+    tiltGoal = goal;
+    if (goal !== null) map.easeTo({ pitch: goal, duration: quick === true || calm ? 0 : 700 });
+  }
+  map.on('moveend', function () { syncTilt(); });
+  b3d.addEventListener('click', function () {
+    want3d = !want3d;
+    b3d.setAttribute('aria-pressed', want3d ? 'true' : 'false');
+    if (map.getLayer('building-3d')) map.setLayoutProperty('building-3d', 'visibility', want3d ? 'visible' : 'none');
+    // Switched off: flat, and north up again.
+    if (!want3d && has3d) { tiltGoal = 0; map.easeTo({ pitch: 0, bearing: 0, duration: calm ? 0 : 700 }); }
+    else syncTilt();
+  });
+
   map.on('load', addLayers);
   // Add the layers as soon as the background style has arrived, even before the first frame is
   // drawn: a browser can hold back drawing for a map that is off screen (for example lower on a
@@ -352,7 +411,7 @@
     if (go) go.addEventListener('click', function () {
       // Go to the spot that was clicked. From the search box, go to a point inside the county.
       var spot = at || insidePoint(f);
-      map.flyTo({ center: spot, zoom: 15.4, duration: 1600 });
+      map.flyTo({ center: spot, zoom: 15.4, duration: 1600, pitch: tiltAt(15.4) ? PITCH : 0 });
       bringMap();
     });
   }
@@ -397,7 +456,7 @@
     if (!f) { lastFind = null; return; }
     if (v === lastFind) return;
     lastFind = v;
-    map.fitBounds(bounds(f.geometry), { padding: 90, maxZoom: 8.5, duration: 700 });
+    map.fitBounds(bounds(f.geometry), { padding: 90, maxZoom: 8.5, duration: 700, pitch: 0 });
     if (map.getSource('counties')) show(f);
     // On a narrow screen the box sits below the map: put the keyboard away and show the map.
     var m = mapwrap.getBoundingClientRect();
@@ -408,12 +467,12 @@
 
   var VIEWS = { lower48: [[-125.5, 24.0], [-66.5, 49.8]], ak: [[-170.5, 52.5], [-129.5, 71.6]], hi: [[-160.6, 18.7], [-154.6, 22.4]], pr: [[-67.5, 17.8], [-65.1, 18.6]] };
   document.querySelectorAll('button[data-view]').forEach(function (b) {
-    b.addEventListener('click', function () { map.fitBounds(VIEWS[b.getAttribute('data-view')], { padding: 12, duration: 600 }); bringMap(); });
+    b.addEventListener('click', function () { map.fitBounds(VIEWS[b.getAttribute('data-view')], { padding: 12, duration: 600, pitch: 0 }); bringMap(); });
   });
   document.querySelectorAll('button[data-parcels]').forEach(function (b) {
     b.addEventListener('click', function () {
       var at = b.getAttribute('data-parcels').split(',').map(Number);
-      map.flyTo({ center: [at[0], at[1]], zoom: at[2], duration: 2200 });
+      map.flyTo({ center: [at[0], at[1]], zoom: at[2], duration: 2200, pitch: tiltAt(at[2]) ? PITCH : 0 });
       bringMap();
     });
   });
@@ -622,10 +681,22 @@
     if (!p.q) { clearParcels(); setStatus('none', 'Outlines cannot be drawn live here. This county\'s records did not come from a live map service.'); return; }
     var host = hostOf(p.q);
     if (worked[p.fips] === -1) { clearParcels(); setStatus('error', GONE + ' (' + host + ')'); return; }
-    var b = map.getBounds(), box = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(function (v) { return Number(v.toFixed(5)); });
+    // Tilted, the same screen holds about two and a half times the ground a flat view does, and
+    // a busy downtown can then be more than the county's server sends at once. Where that has
+    // happened, ask for the nearer part of the view only (see viewBox).
+    var near = map.getPitch() > 1 && nearOnly[p.fips] !== undefined && z <= nearOnly[p.fips] + 0.01;
+    var box = viewBox(near), plan = null;
     // Already holding everything for this view? Then do not ask again.
     if (lastFetch && lastFetch.fips === p.fips && !lastFetch.cut &&
-        box[0] >= lastFetch.box[0] && box[1] >= lastFetch.box[1] && box[2] <= lastFetch.box[2] && box[3] <= lastFetch.box[3]) return;
+        box[0] >= lastFetch.box[0] && box[1] >= lastFetch.box[1] && box[2] <= lastFetch.box[2] && box[3] <= lastFetch.box[3]) {
+      // Laid flat after a nearer-part request: the whole flat view is covered, so say so.
+      if (lastFetch.near && !near && parcels.length) {
+        lastFetch.near = false;
+        setStatus('done', doneText(parcels.length, lastFetch.host, false, false));
+        pstatus.setAttribute('data-near', '0');
+      }
+      return;
+    }
 
     // One request per map move. A newer move cancels the one before it.
     if (pending) pending.abort();
@@ -635,7 +706,7 @@
     var firstTime = worked[p.fips] === undefined;
     var budget = { left: 6 };
     learnFields(p, ctl.signal, budget).then(function (known) {
-      var plan = planFor(p, known);
+      plan = planFor(p, known);
       var order = firstTime ? FORMS.map(function (f, i) { return i; }).filter(function (i) { return usable(plan, FORMS[i]); }) : [worked[p.fips]];
       return (function attempt(n) {
         return ask(p, plan, FORMS[order[n]], box, ctl.signal, budget).then(function (res) { worked[p.fips] = order[n]; return res; }, function (err) {
@@ -644,11 +715,24 @@
         });
       })(0);
     }).then(function (res) {
+      // Tilted, and the server sent only part: ask once more for the nearer part of the view,
+      // and remember that this county needs that at this zoom.
+      if (!res.cut || near || ctl !== pending || map.getPitch() <= 1) return res;
+      nearOnly[p.fips] = Math.max(nearOnly[p.fips] || 0, z);
+      var whole = box;
+      near = true; box = viewBox(true);
+      // If that second request fails, keep the part the server did send.
+      return ask(p, plan, FORMS[worked[p.fips]], box, ctl.signal, budget).catch(function (err) {
+        if (ctl.signal.aborted) throw err;
+        near = false; box = whole;
+        return res;
+      });
+    }).then(function (res) {
       clearTimeout(timer);
       if (ctl !== pending) return;
       pending = null; misses[p.fips] = 0;
       parcels = res.features;
-      lastFetch = { fips: p.fips, box: box, cut: res.cut, host: host, county: p };
+      lastFetch = { fips: p.fips, box: box, cut: res.cut, host: host, county: p, near: near };
       // The map gets the outlines only. The facts stay in this page's own list for the click box.
       map.getSource('parcels').setData({ type: 'FeatureCollection', features: parcels.map(function (ft) { return { type: 'Feature', properties: {}, geometry: ft.geometry }; }) });
       map.getSource('parcel-pick').setData(EMPTY);
@@ -657,8 +741,8 @@
       pstatus.setAttribute('data-n', n);
       pstatus.setAttribute('data-form', worked[p.fips]);
       if (!n) setStatus('empty', host + ' has no parcels in this view.');
-      else setStatus('done', fmt(n) + ' parcel outline' + (n === 1 ? '' : 's') + ', drawn live from ' + host +
-        (res.cut ? '. The server sent only its first ' + fmt(n) + '. Zoom in for the rest.' : ''));
+      else setStatus('done', doneText(n, host, res.cut, near));
+      pstatus.setAttribute('data-near', near ? '1' : '0');
     }).catch(function (err) {
       clearTimeout(timer);
       if (ctl !== pending) return;   // a newer map move took over
@@ -674,6 +758,22 @@
         setStatus('error', host + ' did not answer just now.');
       }
     });
+  }
+  // The ground to ask about, as [west, south, east, north]. "near" leaves out the far fifth of a
+  // tilted screen, which brings the request back to about the size of a flat view's.
+  var nearOnly = {};   // per county: the zoom at which a tilted view was more than its server sends at once
+  function viewBox(near) {
+    var b = map.getBounds();
+    if (near && map.getPitch() > 1) {
+      var cv = map.getCanvas(), W = cv.clientWidth, H = cv.clientHeight, top = H * 0.2;
+      b = new maplibregl.LngLatBounds();
+      [[0, top], [W, top], [0, H], [W, H]].forEach(function (pt) { b.extend(map.unproject(pt)); });
+    }
+    return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(function (v) { return Number(v.toFixed(5)); });
+  }
+  function doneText(n, host, cut, near) {
+    return fmt(n) + ' parcel outline' + (n === 1 ? '' : 's') + ', drawn live from ' + host +
+      (cut ? '. The server sent only its first ' + fmt(n) + '. Zoom in for the rest.' : (near ? ' (nearer part of the view)' : ''));
   }
   function scheduleParcels() { clearTimeout(moveTimer); moveTimer = setTimeout(updateParcels, 350); }
   map.on('moveend', scheduleParcels);
@@ -832,10 +932,78 @@
     return list.slice(0, 4).join(' · ') + (list.length > 4 ? ' and ' + (list.length - 4) + ' more' : '');
   }
 
+  // ---- Which building a click on the tilted map means ----
+  // The camera's place over the map: the ground point straight under it and its height in
+  // meters, worked out from the map's center, zoom, tilt and turn.
+  function cameraOverGround() {
+    var c = map.getCenter(), rad = Math.PI / 180, pitch = map.getPitch() * rad, brg = map.getBearing() * rad;
+    var cos = Math.cos(c.lat * rad), world = 512 * Math.pow(2, map.getZoom());
+    var toCenter = (map.transform && map.transform.cameraToCenterDistance) || 1.5 * map.getCanvas().clientHeight;   // in screen pixels
+    var back = toCenter * Math.sin(pitch), degPerPx = 360 / world;
+    return {
+      lng: c.lng - back * Math.sin(brg) * degPerPx,
+      lat: c.lat - back * Math.cos(brg) * degPerPx * cos,
+      h: toCenter * Math.cos(pitch) * 40075016.686 * cos / world
+    };
+  }
+  // "gx, gy" is the ground point under the cursor. The line of sight passes over the ground
+  // between there and the camera, lower the nearer it gets to that point. A building is under
+  // the cursor when the line of sight is inside its footprint somewhere below its roof; of
+  // several, the one met highest up is nearest the camera. The background tiles pack many
+  // buildings of one height into a single shape, so each footprint is tested on its own.
+  function buildingUnder(point, gx, gy) {
+    var hits = map.queryRenderedFeatures(point, { layers: ['building-3d'] });
+    if (!hits.length) return null;
+    var cam = cameraOverGround(), bestT = -1, best = null;
+    hits.forEach(function (ft) {
+      var top = Number(ft.properties.render_height) || 0, base = Number(ft.properties.render_min_height) || 0, g = ft.geometry;
+      var polys = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+      if (top <= bestT || top <= base) return;
+      // The ground under the line of sight between the building's base height (a) and its roof height (b).
+      var ax = gx + (cam.lng - gx) * base / cam.h, ay = gy + (cam.lat - gy) * base / cam.h;
+      var bx = gx + (cam.lng - gx) * top / cam.h, by = gy + (cam.lat - gy) * top / cam.h;
+      var w = Math.min(ax, bx), e = Math.max(ax, bx), s = Math.min(ay, by), n = Math.max(ay, by);
+      polys.forEach(function (rings) {
+        var outer = rings[0], pw = 180, pe = -180, ps = 90, pn = -90, i;
+        for (i = 0; i < outer.length; i++) { var c = outer[i]; if (c[0] < pw) pw = c[0]; if (c[0] > pe) pe = c[0]; if (c[1] < ps) ps = c[1]; if (c[1] > pn) pn = c[1]; }
+        if (pe < w || pw > e || pn < s || ps > n) return;
+        var u = highestInside(rings, ax, ay, bx, by);
+        if (u < 0) return;
+        var t = base + (top - base) * u;
+        if (t > bestT) { bestT = t; best = rings; }
+      });
+    });
+    return best ? insidePoint({ geometry: { type: 'Polygon', coordinates: best } }) : null;
+  }
+  // How far up the line from a to b (0 at a, 1 at b) it is last inside the shape; -1 if never.
+  // Inside at b itself gives 1. Otherwise it is the crossing of the shape's edge nearest b.
+  function highestInside(rings, ax, ay, bx, by) {
+    if (inRings(bx, by, rings)) return 1;
+    var dx = bx - ax, dy = by - ay, best = -1;
+    for (var r = 0; r < rings.length; r++) {
+      var ring = rings[r];
+      for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        var px = ring[j][0], py = ring[j][1], ex = ring[i][0] - px, ey = ring[i][1] - py;
+        var den = dx * ey - dy * ex;
+        if (!den) continue;
+        var u = ((px - ax) * ey - (py - ay) * ex) / den, v = ((px - ax) * dy - (py - ay) * dx) / den;
+        if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && u > best) best = u;
+      }
+    }
+    return best;
+  }
+
   // Click a drawn outline to see what the county's server says about that parcel.
   map.on('click', function (e) {
     if (!parcels.length) return;
     var x = e.lngLat.lng, y = e.lngLat.lat, found = null, best = Infinity;
+    // With the map tilted, a click on a building's wall or roof lands on the ground behind it.
+    // Find the building under the cursor and use the middle of its footprint instead, so the
+    // click picks the parcel that building stands on.
+    if (map.getPitch() > 1 && map.getLayer('building-3d')) {
+      var foot = buildingUnder(e.point, x, y);
+      if (foot) { x = foot[0]; y = foot[1]; }
+    }
     parcels.forEach(function (ft) {
       var rings = ft.geometry.coordinates;
       if (!inRings(x, y, rings)) return;

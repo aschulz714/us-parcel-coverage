@@ -19,6 +19,15 @@ and, where the county's server has them, its land use, value, size, year built, 
 size, zoning and last sale. All of that comes live from the county's own public server, at the address
 recorded in the catalog, not from the store.
 
+At parcel level the map tilts and draws buildings in 3D; a button on the map lays it flat. The
+building shapes and heights are OpenStreetMap's, read from the background map tiles the page
+already loads (OpenFreeMap), so no extra source is asked. A building with no height or floor
+count on record is drawn 5 meters tall, and a building missing from OpenStreetMap is not drawn.
+A click on a building picks the parcel under the middle of its footprint. A tilted view holds
+more ground than a flat one, so it asks the county's server for about twice as many outlines
+or more; where that is more than a server sends at once, the page asks again for the nearer
+part of the view only.
+
 King County, Washington is the one exception to "the address recorded in the catalog". The
 layer the catalog names for it carries the parcel number and nothing else, so the map reads
 the county's own property-information layer on the same server instead, for land use, land
