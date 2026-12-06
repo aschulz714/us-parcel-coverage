@@ -48,7 +48,10 @@ to read it.
 
 Shown inside a frame on another page, the map page leaves out its own heading and totals so
 the map is on the first screen; the notes under the map, with the address for removal
-requests, stay. `?embed=1` or `?embed=0` in the address turns this on or off by hand.
+requests, stay. In a frame the mouse wheel and a single finger scroll the page around the
+map instead of the map: zooming takes Ctrl + wheel or the map's buttons, and on a touch
+screen two fingers move it. `?embed=1` or `?embed=0` in the address turns all of this on or
+off by hand.
 
 ## Removal requests
 

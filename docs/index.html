@@ -253,6 +253,11 @@
     style: 'https://tiles.openfreemap.org/styles/positron',
     center: [-122.3331, 47.6030],
     zoom: 15.8,
+    // Inside a frame on another page, the mouse wheel and a single finger scroll that page,
+    // not the map, so a visitor scrolling past is not stopped on it. Zooming there takes
+    // Ctrl + wheel or the buttons; on a touch screen two fingers move the map. The map shows
+    // a short hint when a wheel or a finger is held back this way.
+    cooperativeGestures: document.documentElement.classList.contains('embed'),
     attributionControl: { compact: true }
   });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
